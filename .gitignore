@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+*.log
+.idea/
+.vscode/
+.claude/
+
+# Backend
+backend/node_modules/
+backend/dist/
+backend/prisma/*.db
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/

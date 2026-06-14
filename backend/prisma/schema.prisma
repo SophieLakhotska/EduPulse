@@ -1,0 +1,270 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum GlobalRole {
+  STUDENT
+  TEACHER
+}
+
+enum GroupRole {
+  STUDENT
+  ADMIN
+  OWNER
+}
+
+enum AssignmentType {
+  TEXT
+  FILE
+  QUIZ
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+}
+
+enum TutorRole {
+  USER
+  ASSISTANT
+}
+
+// Language of a group's content: drives the output language of all
+// LLM-generated content tied to the group. Immutable after creation.
+enum Language {
+  EN
+  UK
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  fullName     String     @map("full_name")
+  globalRole   GlobalRole @map("global_role")
+  isDeleted    Boolean    @default(false) @map("is_deleted")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  ownedGroups   Group[]         @relation("GroupOwner")
+  memberships   GroupMember[]
+  assignments   Assignment[]    @relation("AssignmentCreator")
+  submissions   Submission[]
+  grades        Grade[]         @relation("GradeAuthor")
+  reports        Report[]        @relation("ReportGenerator")
+  notifications  Notification[]
+  tutorMessages  TutorMessage[]
+  dailyQuestions DailyQuestion[]
+
+  @@map("users")
+}
+
+model Group {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  language    Language @default(EN)
+  ownerId     String   @map("owner_id")
+  studentCode String   @unique @map("student_code")
+  teacherCode String   @unique @map("teacher_code")
+  isArchived  Boolean  @default(false) @map("is_archived")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  owner       User          @relation("GroupOwner", fields: [ownerId], references: [id])
+  members     GroupMember[]
+  assignments Assignment[]
+  reports     Report[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  id          String    @id @default(uuid())
+  groupId     String    @map("group_id")
+  userId      String    @map("user_id")
+  roleInGroup GroupRole @map("role_in_group")
+  isActive    Boolean   @default(true) @map("is_active")
+  joinedAt    DateTime  @default(now()) @map("joined_at")
+  leftAt      DateTime? @map("left_at")
+
+  group Group @relation(fields: [groupId], references: [id])
+  user  User  @relation(fields: [userId], references: [id])
+
+  @@unique([groupId, userId])
+  @@map("group_members")
+}
+
+model Assignment {
+  id          String         @id @default(uuid())
+  groupId     String         @map("group_id")
+  type        AssignmentType
+  title       String
+  description String?
+  topic       String?
+  maxScore    Float          @map("max_score")
+  dueDate     DateTime?      @map("due_date")
+  createdBy   String         @map("created_by")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  group         Group          @relation(fields: [groupId], references: [id])
+  creator       User           @relation("AssignmentCreator", fields: [createdBy], references: [id])
+  questions     QuizQuestion[]
+  submissions   Submission[]
+  tutorMessages TutorMessage[]
+
+  @@map("assignments")
+}
+
+model QuizQuestion {
+  id           String       @id @default(uuid())
+  assignmentId String       @map("assignment_id")
+  text         String
+  questionType QuestionType @map("question_type")
+  orderIdx     Int          @map("order_idx")
+  score        Float
+
+  assignment Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  options    QuizOption[]
+  answers    SubmissionAnswer[]
+
+  @@map("quiz_questions")
+}
+
+model QuizOption {
+  id         String  @id @default(uuid())
+  questionId String  @map("question_id")
+  text       String
+  isCorrect  Boolean @map("is_correct")
+  orderIdx   Int     @map("order_idx")
+
+  question QuizQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("quiz_options")
+}
+
+model Submission {
+  id           String   @id @default(uuid())
+  assignmentId String   @map("assignment_id")
+  studentId    String   @map("student_id")
+  contentText  String?  @map("content_text")
+  filePath     String?  @map("file_path")
+  isLate       Boolean  @default(false) @map("is_late")
+  submittedAt  DateTime @default(now()) @map("submitted_at")
+
+  assignment Assignment         @relation(fields: [assignmentId], references: [id])
+  student    User               @relation(fields: [studentId], references: [id])
+  grade      Grade?
+  answers    SubmissionAnswer[]
+
+  @@unique([assignmentId, studentId])
+  @@map("submissions")
+}
+
+model SubmissionAnswer {
+  id                String @id @default(uuid())
+  submissionId      String @map("submission_id")
+  questionId        String @map("question_id")
+  selectedOptionIds Json   @map("selected_option_ids")
+
+  submission Submission   @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  question   QuizQuestion @relation(fields: [questionId], references: [id])
+
+  @@map("submission_answers")
+}
+
+model Grade {
+  id           String   @id @default(uuid())
+  submissionId String   @unique @map("submission_id")
+  score        Float
+  feedback     String?
+  gradedBy     String   @map("graded_by")
+  gradedAt     DateTime @default(now()) @map("graded_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  submission Submission @relation(fields: [submissionId], references: [id])
+  grader     User       @relation("GradeAuthor", fields: [gradedBy], references: [id])
+
+  @@map("grades")
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  groupId     String   @map("group_id")
+  generatedBy String   @map("generated_by")
+  paramsHash  String   @map("params_hash")
+  reportData  Json     @map("report_data")
+  llmResponse Json?    @map("llm_response")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  group     Group @relation(fields: [groupId], references: [id])
+  generator User  @relation("ReportGenerator", fields: [generatedBy], references: [id])
+
+  @@map("reports")
+}
+
+model MetricsLog {
+  id         String   @id @default(uuid())
+  endpoint   String
+  durationMs Int      @map("duration_ms")
+  cpuPct     Float?   @map("cpu_pct")
+  memoryMb   Float?   @map("memory_mb")
+  cacheHit   Boolean  @default(false) @map("cache_hit")
+  recordedAt DateTime @default(now()) @map("recorded_at")
+
+  @@map("metrics_log")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  type      String
+  payload   Json
+  aiText    String?  @map("ai_text") @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+model TutorMessage {
+  id           String    @id @default(uuid())
+  studentId    String    @map("student_id")
+  assignmentId String    @map("assignment_id")
+  role         TutorRole
+  content      String    @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  student    User       @relation(fields: [studentId], references: [id])
+  assignment Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, assignmentId, createdAt])
+  @@map("tutor_messages")
+}
+
+model DailyQuestion {
+  id                String    @id @default(uuid())
+  studentId         String    @map("student_id")
+  dateKey           String    @map("date_key") // YYYY-MM-DD
+  topic             String
+  question          Json      // { question, options[], explanation }
+  selectedOptionIdx Int?      @map("selected_option_idx")
+  isCorrect         Boolean?  @map("is_correct")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  answeredAt        DateTime? @map("answered_at")
+
+  student User @relation(fields: [studentId], references: [id])
+
+  @@unique([studentId, dateKey])
+  @@index([studentId, createdAt])
+  @@map("daily_questions")
+}

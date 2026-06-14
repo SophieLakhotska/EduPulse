@@ -1,0 +1,7 @@
+# Dev overrides — applied automatically by `docker compose up`.
+# Ports are read from .env via the main docker-compose.yml (POSTGRES_PORT, MINIO_PORT).
+# Add dev-only tweaks here (extra mounts, debug env vars, etc.).
+services:
+  postgres: {}
+  minio: {}
+  ollama: {}
